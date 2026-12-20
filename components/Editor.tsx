@@ -1,7 +1,124 @@
 import React, { useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Note } from '../types';
 import { SparklesIcon, PenIcon, CloudIcon, EyeIcon, ShareIcon, BookOpenIcon } from './Icons';
 import { motion, AnimatePresence } from 'framer-motion';
+
+const SEMANTIC_HTML_RE = /<(h[1-6]|strong|b|em|i|del|s|strike|code|pre|blockquote|ul|ol|li|a\s|hr|table)\b/i;
+const RAW_MARKDOWN_RE = /^(#{1,6}\s|```|>\s|[-*+]\s|\d+\.\s)|(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/m;
+
+function htmlToMarkdown(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+
+  const nodeToMd = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    const inner = () => Array.from(el.childNodes).map(nodeToMd).join('');
+
+    if (tag === 'script' || tag === 'style') return '';
+    if (tag === 'br') return '\n';
+    if (tag === 'hr') return '\n\n---\n\n';
+    if (/^h[1-6]$/.test(tag)) {
+      const content = inner().trim();
+      return content ? `\n\n${'#'.repeat(Number(tag[1]))} ${content}\n\n` : '';
+    }
+    if (tag === 'strong' || tag === 'b') {
+      const content = inner().trim();
+      return content ? `**${content}**` : '';
+    }
+    if (tag === 'em' || tag === 'i') {
+      const content = inner().trim();
+      return content ? `*${content}*` : '';
+    }
+    if (tag === 'del' || tag === 's' || tag === 'strike') {
+      const content = inner().trim();
+      return content ? `~~${content}~~` : '';
+    }
+    if (tag === 'pre') {
+      const codeEl = el.querySelector('code');
+      const lang = codeEl?.className.match(/language-([\w-]+)/)?.[1] || '';
+      const text = (codeEl?.textContent ?? el.textContent ?? '').replace(/\n$/, '');
+      return `\n\n\`\`\`${lang}\n${text}\n\`\`\`\n\n`;
+    }
+    if (tag === 'code') {
+      return `\`${el.textContent || ''}\``;
+    }
+    if (tag === 'a') {
+      const href = el.getAttribute('href');
+      const label = inner().trim();
+      return href ? `[${label || href}](${href})` : label;
+    }
+    if (tag === 'blockquote') {
+      const content = inner().trim();
+      return content ? `\n\n${content.split('\n').map((l) => `> ${l}`).join('\n')}\n\n` : '';
+    }
+    if (tag === 'ul' || tag === 'ol') {
+      const items = Array.from(el.children)
+        .filter((c) => c.tagName.toLowerCase() === 'li')
+        .map((li, i) => {
+          const prefix = tag === 'ol' ? `${i + 1}. ` : '- ';
+          const text = nodeToMd(li).trim().replace(/\n/g, '\n  ');
+          return `${prefix}${text}`;
+        });
+      return items.length ? `\n\n${items.join('\n')}\n\n` : '';
+    }
+    if (tag === 'table') {
+      const rows = Array.from(el.querySelectorAll('tr')).map((tr) =>
+        Array.from(tr.children).map((cell) => nodeToMd(cell).replace(/\s+/g, ' ').trim())
+      );
+      if (!rows.length) return '';
+      const line = (r: string[]) => `| ${r.join(' | ')} |`;
+      const sep = `| ${rows[0].map(() => '---').join(' | ')} |`;
+      return `\n\n${[line(rows[0]), sep, ...rows.slice(1).map(line)].join('\n')}\n\n`;
+    }
+    if (tag === 'p' || tag === 'div') {
+      const content = inner().trim();
+      return content ? `\n\n${content}\n\n` : '';
+    }
+    return inner();
+  };
+
+  return nodeToMd(doc.body)
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+const markdownComponents = {
+  h1: ({ node, ...props }: any) => <h1 className="text-3xl font-serif font-bold text-stone-900 dark:text-stone-50 mt-8 mb-4 leading-tight" {...props} />,
+  h2: ({ node, ...props }: any) => <h2 className="text-2xl font-serif font-bold text-stone-900 dark:text-stone-100 mt-7 mb-3 leading-snug" {...props} />,
+  h3: ({ node, ...props }: any) => <h3 className="text-xl font-serif font-semibold text-stone-800 dark:text-stone-100 mt-6 mb-2" {...props} />,
+  h4: ({ node, ...props }: any) => <h4 className="text-lg font-serif font-semibold text-stone-800 dark:text-stone-200 mt-5 mb-2" {...props} />,
+  p: ({ node, ...props }: any) => <p className="mb-4 leading-loose" {...props} />,
+  a: ({ node, ...props }: any) => <a className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:opacity-80" target="_blank" rel="noopener noreferrer" {...props} />,
+  blockquote: ({ node, ...props }: any) => (
+    <blockquote className="border-l-2 border-stone-300 dark:border-stone-600 pl-4 my-5 italic text-stone-600 dark:text-stone-300" {...props} />
+  ),
+  ul: ({ node, ...props }: any) => <ul className="list-disc pl-6 mb-4 space-y-1.5" {...props} />,
+  ol: ({ node, ...props }: any) => <ol className="list-decimal pl-6 mb-4 space-y-1.5" {...props} />,
+  hr: () => <hr className="my-8 border-stone-200 dark:border-stone-700" />,
+  code: ({ node, className, children, ...props }: any) =>
+    className ? (
+      <code className={`${className} font-mono text-sm`} {...props}>{children}</code>
+    ) : (
+      <code className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-800 dark:text-stone-200 font-mono text-[0.9em]" {...props}>{children}</code>
+    ),
+  pre: ({ node, ...props }: any) => (
+    <pre className="p-4 rounded-xl bg-stone-100 dark:bg-stone-950 border border-stone-200/70 dark:border-stone-800 overflow-x-auto my-5 text-sm leading-relaxed" {...props} />
+  ),
+  table: ({ node, ...props }: any) => (
+    <div className="overflow-x-auto my-5">
+      <table className="w-full border-collapse text-sm" {...props} />
+    </div>
+  ),
+  th: ({ node, ...props }: any) => <th className="border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-2 text-left font-semibold" {...props} />,
+  td: ({ node, ...props }: any) => <td className="border border-stone-200 dark:border-stone-700 px-3 py-2" {...props} />,
+};
 
 interface EditorProps {
   note: Note;
@@ -28,6 +145,7 @@ const Editor: React.FC<EditorProps> = ({
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [isEditingDate, setIsEditingDate] = useState(false);
+  const [isPreview, setIsPreview] = useState(false);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -35,7 +153,7 @@ const Editor: React.FC<EditorProps> = ({
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px';
     }
-  }, [note.content]);
+  }, [note.content, isPreview, isReadingMode]);
 
   const formatDateForInput = (timestamp: number) => {
     const d = new Date(timestamp);
@@ -95,6 +213,30 @@ const Editor: React.FC<EditorProps> = ({
         textarea.setSelectionRange(start + wrapper.length, end + wrapper.length);
       }, 0);
     }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const html = e.clipboardData.getData('text/html');
+    const plain = e.clipboardData.getData('text/plain');
+    if (!html || !SEMANTIC_HTML_RE.test(html) || (plain && RAW_MARKDOWN_RE.test(plain))) return;
+
+    const md = htmlToMarkdown(html);
+    if (!md) return;
+
+    e.preventDefault();
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const before = note.content.substring(0, start);
+    const after = note.content.substring(end);
+    onChange({ content: `${before}${md}${after}` });
+
+    setTimeout(() => {
+      textarea.focus();
+      textarea.setSelectionRange(start + md.length, start + md.length);
+    }, 0);
   };
 
   return (
@@ -218,6 +360,32 @@ const Editor: React.FC<EditorProps> = ({
             {isReadingMode ? <PenIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
           </motion.button>
 
+          {/* Write / Markdown Preview Toggle */}
+          {!isReadingMode && (
+            <div className="flex items-center p-0.5 rounded-xl bg-stone-100 dark:bg-stone-950/60 border border-stone-200/60 dark:border-stone-800">
+              <button
+                onClick={() => setIsPreview(false)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  !isPreview
+                    ? 'bg-white dark:bg-stone-800 text-stone-800 dark:text-stone-100 shadow-sm'
+                    : 'text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-200'
+                }`}
+              >
+                Write
+              </button>
+              <button
+                onClick={() => setIsPreview(true)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  isPreview
+                    ? 'bg-white dark:bg-stone-800 text-stone-800 dark:text-stone-100 shadow-sm'
+                    : 'text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-200'
+                }`}
+              >
+                Preview
+              </button>
+            </div>
+          )}
+
           {/* Share Button */}
           {onOpenShare && (
             <motion.button
@@ -283,9 +451,15 @@ const Editor: React.FC<EditorProps> = ({
         </div>
 
         {/* Main Content Area */}
-        {isReadingMode ? (
-          <div className="w-full text-lg leading-loose text-stone-800 dark:text-stone-200 font-serif whitespace-pre-wrap pb-[40vh] selection:bg-indigo-100 dark:selection:bg-stone-800 select-text">
-            {note.content || <span className="text-stone-350 dark:text-stone-650 italic">Write some notes to read them here...</span>}
+        {isReadingMode || isPreview ? (
+          <div className="w-full text-lg leading-loose text-stone-800 dark:text-stone-200 font-serif pb-[40vh] selection:bg-indigo-200 selection:text-stone-900 dark:selection:bg-indigo-500/55 dark:selection:text-stone-50 select-text">
+            {note.content ? (
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                {note.content}
+              </ReactMarkdown>
+            ) : (
+              <span className="text-stone-350 dark:text-stone-650 italic">Write some notes to read them here...</span>
+            )}
           </div>
         ) : (
           <textarea
@@ -295,8 +469,9 @@ const Editor: React.FC<EditorProps> = ({
               onChange({ content: e.target.value });
             }}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             placeholder={placeholders.content}
-            className="w-full resize-none outline-none border-none text-lg leading-loose text-stone-700 dark:text-stone-300 font-serif bg-transparent flex-1 min-h-[50vh] pb-[40vh] placeholder-stone-300 dark:placeholder-stone-800 focus:ring-0 p-0 selection:bg-indigo-100 dark:selection:bg-stone-800"
+            className="w-full resize-none outline-none border-none text-lg leading-loose text-stone-700 dark:text-stone-300 font-serif bg-transparent flex-1 min-h-[50vh] pb-[40vh] placeholder-stone-300 dark:placeholder-stone-800 focus:ring-0 p-0 selection:bg-indigo-200 selection:text-stone-900 dark:selection:bg-indigo-500/55 dark:selection:text-stone-50"
             spellCheck={false}
           />
         )}

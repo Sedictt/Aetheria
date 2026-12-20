@@ -75,7 +75,7 @@ const EBookReader: React.FC<EBookReaderProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#FAF7F2] dark:bg-[#151413] text-[#292524] dark:text-[#E2DDD5] selection:bg-[#EAE2D5] dark:selection:bg-[#2E2B27] font-serif transition-colors duration-300">
+    <div className="min-h-screen w-full bg-[#FAF7F2] dark:bg-[#151413] text-[#292524] dark:text-[#E2DDD5] selection:bg-amber-200/80 selection:text-stone-900 dark:selection:bg-amber-500/45 dark:selection:text-stone-50 font-serif transition-colors duration-300">
       {/* Discreet, whisper-quiet back button in top corner (only if return path exists) */}
       {onExit && (
         <button

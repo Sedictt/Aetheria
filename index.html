@@ -333,6 +333,17 @@
       -ms-overflow-style: none;  /* IE and Edge */
       scrollbar-width: none;  /* Firefox */
     }
+
+    /* High-contrast text selection across light and dark modes */
+    ::selection {
+      background-color: #c7d2fe;
+      color: #1c1917;
+    }
+
+    .dark ::selection {
+      background-color: rgba(99, 102, 241, 0.55);
+      color: #fafaf9;
+    }
   </style>
   <script type="importmap">
 {
