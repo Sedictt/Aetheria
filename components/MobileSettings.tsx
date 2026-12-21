@@ -1,8 +1,7 @@
 import React from 'react';
 import { User, signOut } from 'firebase/auth';
 import { auth } from '../services/firebase';
-import { motion } from 'framer-motion';
-import { SunIcon, MoonIcon, FlameIcon } from './Icons';
+import { SunIcon, MoonIcon, FlameIcon, LogOutIcon } from './Icons';
 
 interface MobileSettingsProps {
   user: User | null;
@@ -13,6 +12,14 @@ interface MobileSettingsProps {
   onThemeChange: (theme: string) => void;
 }
 
+const AURA_THEMES = [
+  { id: 'stone', color: '#8f8980', label: 'Stone' },
+  { id: 'rose', color: '#e11d48', label: 'Rose' },
+  { id: 'lavender', color: '#7c3aed', label: 'Lavender' },
+  { id: 'midnight', color: '#2563eb', label: 'Midnight' },
+  { id: 'forest', color: '#16a34a', label: 'Forest' },
+];
+
 const MobileSettings: React.FC<MobileSettingsProps> = ({
   user,
   streak,
@@ -22,177 +29,142 @@ const MobileSettings: React.FC<MobileSettingsProps> = ({
   onThemeChange,
 }) => {
   const handleSignOut = () => {
-    signOut(auth).catch(error => console.error("Error signing out", error));
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-      },
-    },
-  };
-
-  const cardVariants = {
-    hidden: { opacity: 0, y: 20, scale: 0.95 },
-    show: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 300, damping: 22 } },
+    signOut(auth).catch((error) => console.error('Error signing out', error));
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto bg-stone-50 dark:bg-stone-900/60 p-6 pb-28 md:hidden flex flex-col transition-colors duration-300">
-      
-      {/* Header */}
-      <div className="mb-6 mt-2">
-        <h2 className="text-2xl font-serif font-extrabold text-stone-800 dark:text-stone-100 tracking-tight">
+    <div className="w-full h-full overflow-y-auto surface-sidebar px-5 pt-8 pb-32 md:hidden flex flex-col transition-colors duration-200">
+      <header className="mb-6">
+        <h2 className="text-2xl font-serif font-bold text-stone-900 dark:text-stone-50 tracking-tight">
           Settings
         </h2>
-        <p className="text-xs text-stone-400 dark:text-stone-500 font-medium">
-          Customize your writing sanctuary
+        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+          Customize your writing space
         </p>
-      </div>
+      </header>
 
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="show"
-        className="space-y-5"
-      >
-        {/* User Profile Card */}
+      <div className="space-y-4">
+        {/* Profile Card */}
         {user && (
-          <motion.div variants={cardVariants} className="p-5 rounded-[1.5rem] clay-card flex flex-col items-center text-center">
+          <section className="paper-card p-5 flex items-center gap-3.5">
             {user.photoURL ? (
               <img
                 src={user.photoURL}
-                alt={user.displayName || "User"}
-                className="w-16 h-16 rounded-full border-2 border-white/80 dark:border-stone-700/80 shadow-md mb-3 object-cover"
+                alt={user.displayName || 'User'}
+                className="w-12 h-12 rounded-full border border-stone-200 dark:border-stone-700 object-cover flex-shrink-0"
               />
             ) : (
-              <div className="w-16 h-16 rounded-full bg-stone-300 dark:bg-stone-800 flex items-center justify-center text-stone-600 dark:text-stone-300 font-extrabold shadow-inner text-2xl border border-stone-200/10 mb-3">
+              <div className="w-12 h-12 rounded-full bg-stone-200 dark:bg-stone-800 flex items-center justify-center text-stone-700 dark:text-stone-200 font-bold text-lg flex-shrink-0">
                 {user.displayName ? user.displayName[0].toUpperCase() : 'U'}
               </div>
             )}
-            <h3 className="text-lg font-serif font-extrabold text-stone-800 dark:text-stone-100 leading-tight">
-              {user.displayName || 'Writer'}
-            </h3>
-            <p className="text-xs text-stone-400 dark:text-stone-500 font-mono mb-4">
-              {user.email}
-            </p>
-
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={handleSignOut}
-              className="w-full py-2.5 px-4 bg-rose-500 text-white rounded-[1rem] font-bold text-xs shadow-md border border-rose-600/30 flex items-center justify-center gap-2 hover:bg-rose-600 transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-              Sign Out
-            </motion.button>
-          </motion.div>
-        )}
-
-        {/* Streaks Card */}
-        {streak > 0 && (
-          <motion.div variants={cardVariants} className="p-5 rounded-[1.5rem] clay-card bg-orange-500/5 dark:bg-orange-950/20 border-orange-200/40 dark:border-orange-900/30">
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-orange-100 dark:bg-orange-900/40 flex items-center justify-center shadow-inner flex-shrink-0">
-                <FlameIcon className="w-8 h-8 fill-orange-500 text-orange-500 animate-pulse" />
-              </div>
-              <div>
-                <h4 className="text-xl font-bold text-orange-650 dark:text-orange-400">
-                  {streak} Day Streak!
-                </h4>
-                <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed mt-0.5">
-                  Your creative momentum is flowing. Keep up the habit and watch your ideas grow.
-                </p>
-              </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-base font-serif font-bold text-stone-900 dark:text-stone-100 truncate">
+                {user.displayName || 'Writer'}
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400 font-mono truncate">
+                {user.email}
+              </p>
             </div>
-          </motion.div>
+          </section>
         )}
 
-        {/* Display & Dark Mode Card */}
-        <motion.div variants={cardVariants} className="p-5 rounded-[1.5rem] clay-card space-y-4">
-          <h4 className="text-sm font-serif font-extrabold text-stone-850 dark:text-stone-100 uppercase tracking-wider">
+        {/* Streak Card */}
+        <section className="paper-card p-4 flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 flex items-center justify-center flex-shrink-0">
+            <FlameIcon className="w-5 h-5 fill-amber-500 text-amber-500" />
+          </div>
+          <div>
+            <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              {streak > 0 ? `${streak}-day writing streak` : 'Start your streak'}
+            </h4>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              {streak > 0
+                ? 'Consistent writing builds clarity.'
+                : 'Write an entry today to begin tracking.'}
+            </p>
+          </div>
+        </section>
+
+        {/* Appearance Card */}
+        <section className="paper-card p-4 space-y-4">
+          <h4 className="text-xs font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wider">
             Appearance
           </h4>
-          
-          <div className="flex items-center justify-between p-2.5 rounded-[1rem] bg-stone-100/50 dark:bg-stone-950/40 clay-inset">
-            <span className="text-xs font-bold text-stone-600 dark:text-stone-300 ml-2">
-              Dark Mode
+
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-stone-800 dark:text-stone-200">Color mode</span>
+            <div className="flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
+              <button
+                onClick={() => isDarkMode && toggleTheme()}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                  !isDarkMode
+                    ? 'bg-white text-stone-900 shadow-sm'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <SunIcon className="w-3.5 h-3.5" />
+                <span>Light</span>
+              </button>
+              <button
+                onClick={() => !isDarkMode && toggleTheme()}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                  isDarkMode
+                    ? 'bg-stone-800 text-stone-100 shadow-sm'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                <MoonIcon className="w-3.5 h-3.5" />
+                <span>Dark</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-stone-200/60 dark:border-stone-800/60">
+            <span className="text-sm font-medium text-stone-800 dark:text-stone-200 block mb-3">
+              Aura theme
             </span>
-            <motion.button
-              whileTap={{ scale: 0.9 }}
-              onClick={toggleTheme}
-              className="p-2 bg-white dark:bg-stone-800 text-stone-650 dark:text-stone-300 rounded-[0.8rem] shadow-sm border border-stone-250/20 dark:border-stone-700/50 flex items-center justify-center"
-            >
-              {isDarkMode ? (
-                <div className="flex items-center gap-1.5 px-1">
-                  <SunIcon className="w-4 h-4 text-amber-500" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wide">Light</span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 px-1">
-                  <MoonIcon className="w-4 h-4 text-indigo-500" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wide">Dark</span>
-                </div>
-              )}
-            </motion.button>
-          </div>
-        </motion.div>
-
-        {/* Aura Themes Card */}
-        <motion.div variants={cardVariants} className="p-5 rounded-[1.5rem] clay-card space-y-4.5">
-          <div className="flex flex-col">
-            <h4 className="text-sm font-serif font-extrabold text-stone-850 dark:text-stone-100 uppercase tracking-wider">
-              Aura Theme
-            </h4>
-            <p className="text-[11px] text-stone-400 dark:text-stone-500 mt-0.5">
-              Select a color palette for your writing space
-            </p>
-          </div>
-
-          <div className="grid grid-cols-5 gap-3 pt-2">
-            {[
-              { id: 'stone', color: '#a8a29e', label: 'Stone' },
-              { id: 'rose', color: '#fb7185', label: 'Rose' },
-              { id: 'lavender', color: '#a78bfa', label: 'Lavender' },
-              { id: 'midnight', color: '#64748b', label: 'Midnight' },
-              { id: 'forest', color: '#4ade80', label: 'Forest' }
-            ].map((t) => {
-              const isSelected = currentTheme === t.id;
-              return (
-                <motion.button
-                  key={t.id}
-                  whileHover={{ scale: 1.1 }}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => onThemeChange(t.id)}
-                  className={`flex flex-col items-center gap-2 p-2.5 rounded-2xl transition-all duration-300 border ${
-                    isSelected
-                      ? 'bg-stone-100/80 dark:bg-stone-800 border-indigo-400/30 dark:border-stone-600 shadow-inner'
-                      : 'bg-white/40 dark:bg-stone-900/40 border-stone-200/10 dark:border-stone-800/10 hover:bg-stone-100/20'
-                  }`}
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full shadow-md relative border border-white/20 flex-shrink-0 flex items-center justify-center`}
-                    style={{ backgroundColor: t.id === 'forest' ? '#4ade80' : t.color }}
+            <div className="grid grid-cols-5 gap-2">
+              {AURA_THEMES.map((t) => {
+                const isSelected = currentTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => onThemeChange(t.id)}
+                    aria-pressed={isSelected}
+                    className={`flex flex-col items-center gap-1.5 py-2.5 px-1 rounded-xl border transition-colors ${
+                      isSelected
+                        ? 'bg-stone-100 dark:bg-stone-800 border-stone-300 dark:border-stone-600'
+                        : 'bg-transparent border-transparent hover:bg-stone-100/60 dark:hover:bg-stone-800/50'
+                    }`}
                   >
-                    {isSelected && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-white dark:bg-stone-900 shadow-sm" />
-                    )}
-                  </span>
-                  <span className="text-[9px] font-extrabold text-stone-550 dark:text-stone-400 capitalize">
-                    {t.label}
-                  </span>
-                </motion.button>
-              );
-            })}
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center ${
+                        isSelected ? 'ring-2 ring-offset-2 ring-stone-400 dark:ring-stone-500 ring-offset-[var(--bg-elevated)]' : ''
+                      }`}
+                      style={{ backgroundColor: t.color }}
+                    />
+                    <span className="text-[11px] font-medium text-stone-600 dark:text-stone-300">
+                      {t.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </motion.div>
+        </section>
 
-      </motion.div>
+        {/* Sign Out */}
+        {user && (
+          <button
+            onClick={handleSignOut}
+            className="w-full py-2.5 px-4 rounded-xl text-sm font-medium text-rose-600 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors flex items-center justify-center gap-2"
+          >
+            <LogOutIcon className="w-4 h-4" />
+            <span>Sign out</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };

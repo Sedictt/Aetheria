@@ -1,6 +1,28 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Note } from '../types';
-import { PlusIcon, SearchIcon, TrashIcon, FlameIcon, StarIcon, SunIcon, MoonIcon, CloudIcon, ZapIcon, HeartIcon, ArrowUpIcon, ArrowDownIcon, UploadIcon, BookIcon, UserIcon, MapIcon, ShareIcon } from './Icons';
+import {
+  PlusIcon,
+  SearchIcon,
+  TrashIcon,
+  FlameIcon,
+  StarIcon,
+  SunIcon,
+  MoonIcon,
+  CloudIcon,
+  ZapIcon,
+  HeartIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
+  UploadIcon,
+  BookIcon,
+  UserIcon,
+  MapIcon,
+  ShareIcon,
+  XIcon,
+  ScrollTextIcon,
+  LightbulbIcon,
+  LogOutIcon,
+} from './Icons';
 import { motion, AnimatePresence } from 'framer-motion';
 import { User, signOut } from 'firebase/auth';
 import { auth } from '../services/firebase';
@@ -17,6 +39,7 @@ interface SidebarProps {
   onOpenShare?: (note: Note, e: React.MouseEvent) => void;
   searchTerm: string;
   onSearchChange: (term: string) => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
   moodFilter: string | null;
   onMoodFilterChange: (mood: string | null) => void;
   showFavorites: boolean;
@@ -38,6 +61,22 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
+const AURA_THEMES = [
+  { id: 'stone', color: '#8f8980', label: 'Stone' },
+  { id: 'rose', color: '#e11d48', label: 'Rose' },
+  { id: 'lavender', color: '#7c3aed', label: 'Lavender' },
+  { id: 'midnight', color: '#2563eb', label: 'Midnight' },
+  { id: 'forest', color: '#16a34a', label: 'Forest' },
+];
+
+const NOVEL_CATEGORIES = [
+  { id: 'chapter', label: 'Chapters', icon: BookIcon },
+  { id: 'character', label: 'Characters', icon: UserIcon },
+  { id: 'location', label: 'World', icon: MapIcon },
+  { id: 'lore', label: 'Lore', icon: ScrollTextIcon },
+  { id: 'idea', label: 'Ideas', icon: LightbulbIcon },
+] as const;
+
 const getMoodIcon = (mood: string, className: string, style: React.CSSProperties) => {
   const m = mood.toLowerCase();
 
@@ -58,8 +97,8 @@ const getMoodIcon = (mood: string, className: string, style: React.CSSProperties
   }
 
   return (
-    <div
-      className={`rounded-full shadow-sm transition-colors duration-300 ${className.replace('w-4 h-4', 'w-2.5 h-2.5')}`}
+    <span
+      className="inline-block w-2 h-2 rounded-full flex-shrink-0"
       style={style}
     />
   );
@@ -76,6 +115,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   onOpenShare,
   searchTerm,
   onSearchChange,
+  searchInputRef,
   moodFilter,
   onMoodFilterChange,
   showFavorites,
@@ -85,7 +125,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   onSortByChange,
   sortOrder,
   onSortOrderChange,
-
   user,
   isDarkMode,
   toggleTheme,
@@ -93,73 +132,71 @@ const Sidebar: React.FC<SidebarProps> = ({
   onThemeChange,
   appMode,
   onAppModeChange,
-  mobileTab,
-  onClose
+  onClose,
 }) => {
-  const [activeNovelCategory, setActiveNovelCategory] = React.useState<'chapter' | 'character' | 'location' | 'lore' | 'idea'>('chapter');
+  const [activeNovelCategory, setActiveNovelCategory] = useState<'chapter' | 'character' | 'location' | 'lore' | 'idea'>('chapter');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Calculate Habit Streak
+  const visibleNotes = useMemo(() => {
+    if (appMode !== 'novel') return notes;
+    return notes.filter((note) => {
+      if (!note.novelCategory) return activeNovelCategory === 'chapter';
+      return note.novelCategory === activeNovelCategory;
+    });
+  }, [notes, appMode, activeNovelCategory]);
+
+  // Quiet writing streak
   const streak = useMemo(() => {
-    const uniqueDates = new Set(
-      notes.map(note => new Date(note.createdAt).toDateString())
-    );
-
+    const uniqueDates = new Set(notes.map((note) => new Date(note.createdAt).toDateString()));
     const today = new Date();
     const yesterday = new Date();
     yesterday.setDate(today.getDate() - 1);
 
     const todayStr = today.toDateString();
     const yesterdayStr = yesterday.toDateString();
-
-    if (!uniqueDates.has(todayStr) && !uniqueDates.has(yesterdayStr)) {
-      return 0;
-    }
+    if (!uniqueDates.has(todayStr) && !uniqueDates.has(yesterdayStr)) return 0;
 
     let currentStreak = 0;
-    let checkDate = uniqueDates.has(todayStr) ? today : yesterday;
-
+    const checkDate = uniqueDates.has(todayStr) ? today : yesterday;
     while (uniqueDates.has(checkDate.toDateString())) {
       currentStreak++;
       checkDate.setDate(checkDate.getDate() - 1);
     }
-
     return currentStreak;
   }, [notes]);
 
   const formatDate = (timestamp: number) => {
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(new Date(timestamp));
+    const date = new Date(timestamp);
+    const now = new Date();
+    const isToday = date.toDateString() === now.toDateString();
+    if (isToday) {
+      return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(date);
+    }
+    return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
   };
 
   const handleSignOut = () => {
-    signOut(auth).catch(error => console.error("Error signing out", error));
+    signOut(auth).catch((error) => console.error('Error signing out', error));
   };
 
   const processImportedContent = (content: string, lastModified: number) => {
     if (!content) return;
-
     const lines = content.split('\n');
-    const title = lines[0].replace(/^#+\s*/, '').substring(0, 50) || 'Imported Note';
+    const title = lines[0].replace(/^#+\s*/, '').substring(0, 60).trim() || 'Imported Note';
 
     const textToScan = content.substring(0, 500);
     let detectedDate = lastModified;
-
     const datePatterns = [
       /\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/,
       /\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/,
       /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i,
-      /\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})\b/i
+      /\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})\b/i,
     ];
 
     for (const pattern of datePatterns) {
       const match = textToScan.match(pattern);
       if (match) {
-        const dateStr = match[0];
-        const parsed = Date.parse(dateStr);
+        const parsed = Date.parse(match[0]);
         if (!isNaN(parsed)) {
           detectedDate = parsed;
           break;
@@ -183,46 +220,54 @@ const Sidebar: React.FC<SidebarProps> = ({
       } else {
         content = await file.text();
       }
-
       processImportedContent(content, file.lastModified);
     } catch (error) {
-      console.error("Failed to read file", error);
-      alert("Error reading file. Please try again.");
+      console.error('Failed to read file', error);
+      alert('Error reading file. Please try again.');
     }
-
     event.target.value = '';
   };
 
+  const stripMarkdown = (text: string) =>
+    text
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/(\*\*|__|\*|_|~~|`)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/^>\s+/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const hasActiveFilters = Boolean(searchTerm || moodFilter || showFavorites);
+
   return (
-    <div className="w-full h-full bg-stone-50 dark:bg-stone-900/60 border-r border-stone-200 dark:border-stone-800/80 flex flex-col flex-shrink-0 transition-all duration-300 relative">
-      {/* Sidebar Header Container */}
-      <div className="p-4 md:p-6 pb-2.5 md:pb-4 border-b border-stone-200 dark:border-stone-800 bg-white/40 dark:bg-stone-900/40 backdrop-blur-md sticky top-0 z-10">
-        <div className="flex items-center justify-between mb-3.5 md:mb-6">
-          <div className="flex items-center gap-2 md:gap-2.5">
-            <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl md:rounded-2xl overflow-hidden shadow-sm flex items-center justify-center p-0.5 bg-white/20 dark:bg-stone-800/20 border border-white/30">
-              <img src="/logo.png" alt="Aetheria Logo" className="w-full h-full object-cover rounded-[0.6rem] md:rounded-[0.8rem]" />
+    <aside className="w-full h-full surface-sidebar border-r border-stone-200/80 dark:border-stone-800/80 flex flex-col flex-shrink-0 transition-colors duration-200 select-none">
+      {/* Top Header */}
+      <div className="px-4 pt-4 pb-3 border-b border-stone-200/70 dark:border-stone-800/70 space-y-3">
+        {/* Brand Row */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg overflow-hidden border border-stone-200/80 dark:border-stone-700/60 bg-white dark:bg-stone-800 flex-shrink-0">
+              <img src="/logo.png" alt="Atheria Logo" className="w-full h-full object-cover" />
             </div>
-            <h1 className="text-lg md:text-2xl font-serif font-extrabold text-stone-800 dark:text-stone-100 tracking-tight leading-none">
+            <h1 className="text-base font-serif font-bold text-stone-900 dark:text-stone-100 tracking-tight truncate">
               Atheria
             </h1>
+            {streak > 0 && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/50"
+                title={`${streak} day writing streak`}
+              >
+                <FlameIcon className="w-3 h-3 fill-amber-500 text-amber-500" />
+                <span>{streak}</span>
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            {streak > 0 && (
-              <motion.div
-                whileHover={{ scale: 1.1, rotate: [0, 5, -5, 0] }}
-                className="flex items-center gap-1.5 bg-orange-100/80 dark:bg-orange-950/40 text-orange-650 dark:text-orange-400 px-3 py-1.5 rounded-full text-xs font-extrabold shadow-sm border border-orange-200/50 dark:border-orange-900/30 cursor-help"
-                title={`${streak} day streak! Keep it up.`}
-              >
-                <FlameIcon className="w-3.5 h-3.5 fill-orange-500 text-orange-500 animate-pulse" />
-                <span>{streak}</span>
-              </motion.div>
-            )}
-            <motion.label
-              whileHover={{ scale: 1.05, y: -1 }}
-              whileTap={{ scale: 0.95 }}
-              className="p-2 md:p-2.5 bg-white dark:bg-stone-800 text-stone-500 dark:text-stone-400 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shadow-sm cursor-pointer border border-stone-200/50 dark:border-stone-700/50 flex items-center justify-center"
-              title="Import Text File"
+          <div className="flex items-center gap-1">
+            <label
+              className="p-1.5 rounded-lg text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/80 transition-colors cursor-pointer"
+              title="Import .txt, .md, or .docx"
+              aria-label="Import file"
             >
               <input
                 type="file"
@@ -230,392 +275,470 @@ const Sidebar: React.FC<SidebarProps> = ({
                 className="hidden"
                 onChange={handleFileUpload}
               />
-              <UploadIcon className="w-3.5 h-3.5 md:w-4 md:h-4" />
-            </motion.label>
-            <motion.button
-              whileHover={{ scale: 1.05, y: -1 }}
-              whileTap={{ scale: 0.95 }}
+              <UploadIcon className="w-4 h-4" />
+            </label>
+            <button
               onClick={() => onAddNote(appMode === 'novel' ? activeNovelCategory : undefined)}
-              className="p-2 md:p-2.5 bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-900 rounded-full hover:bg-stone-750 dark:hover:bg-stone-200 transition-all shadow-sm flex items-center justify-center clay-button"
-              aria-label="New Note"
+              className="p-1.5 btn-primary flex items-center justify-center"
+              title="New entry"
+              aria-label="New entry"
             >
-              <PlusIcon className="w-3.5 h-3.5 md:w-4 md:h-4" />
-            </motion.button>
+              <PlusIcon className="w-4 h-4" />
+            </button>
             {onClose && (
-              <motion.button
-                whileHover={{ scale: 1.05, y: -1 }}
-                whileTap={{ scale: 0.95 }}
+              <button
                 onClick={onClose}
-                className="md:hidden p-2 md:p-2.5 bg-white dark:bg-stone-800 text-stone-500 dark:text-stone-400 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 transition-all shadow-sm border border-stone-200/50 dark:border-stone-700/50 flex items-center justify-center"
-                title="Close Sidebar"
+                className="md:hidden p-1.5 rounded-lg text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/80 transition-colors"
+                aria-label="Close sidebar"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 md:w-4 md:h-4">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-              </motion.button>
+                <XIcon className="w-4 h-4" />
+              </button>
             )}
           </div>
         </div>
 
-        {/* Dynamic Mode Switcher (Journal vs Novel) */}
-        <div className="hidden md:flex p-1 md:p-1.5 rounded-[1rem] md:rounded-[1.2rem] mb-3.5 md:mb-5 select-none clay-inset">
-          <button
-            onClick={() => onAppModeChange('journal')}
-            className={`flex-1 py-1.5 md:py-2 px-2.5 md:px-3 text-xs font-extrabold rounded-[0.7rem] md:rounded-[0.8rem] transition-all relative ${appMode === 'journal'
-              ? 'bg-white dark:bg-stone-800 text-stone-800 dark:text-stone-100 shadow-md border border-stone-200/20 dark:border-stone-700/20'
-              : 'text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-300'
+        {/* Mode Switcher (Journal / Novel) */}
+        <div className="hidden md:flex p-1 rounded-lg bg-stone-200/60 dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800/80">
+          {(['journal', 'novel'] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => onAppModeChange(mode)}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all capitalize relative ${
+                appMode === mode
+                  ? 'text-stone-900 dark:text-stone-100'
+                  : 'text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-200'
               }`}
-          >
-            {appMode === 'journal' && (
-              <motion.span layoutId="modeGlow" className="absolute inset-0 rounded-[0.7rem] md:rounded-[0.8rem] bg-indigo-500/5 dark:bg-white/5 pointer-events-none" />
-            )}
-            Journal
-          </button>
-          <button
-            onClick={() => onAppModeChange('novel')}
-            className={`flex-1 py-1.5 md:py-2 px-2.5 md:px-3 text-xs font-extrabold rounded-[0.7rem] md:rounded-[0.8rem] transition-all relative ${appMode === 'novel'
-              ? 'bg-white dark:bg-stone-800 text-stone-800 dark:text-stone-100 shadow-md border border-stone-200/20 dark:border-stone-700/20'
-              : 'text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-300'
-              }`}
-          >
-            {appMode === 'novel' && (
-              <motion.span layoutId="modeGlow" className="absolute inset-0 rounded-[0.7rem] md:rounded-[0.8rem] bg-indigo-500/5 dark:bg-white/5 pointer-events-none" />
-            )}
-            Novel
-          </button>
+            >
+              {appMode === mode && (
+                <motion.span
+                  layoutId="sidebarModePill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                  className="absolute inset-0 bg-white dark:bg-stone-800 rounded-md shadow-sm border border-stone-200/70 dark:border-stone-700/60"
+                />
+              )}
+              <span className="relative z-10">{mode}</span>
+            </button>
+          ))}
         </div>
 
-        {/* Novel categories panel */}
-        {appMode === 'novel' && (
-          <div className="flex gap-2 overflow-x-auto pb-2 mb-2.5 md:mb-3 no-scrollbar -mx-2 px-2">
-            {[
-              { id: 'chapter', label: 'Chapters', icon: <BookIcon className="w-3.5 h-3.5" /> },
-              { id: 'character', label: 'Characters', icon: <UserIcon className="w-3.5 h-3.5" /> },
-              { id: 'location', label: 'World', icon: <MapIcon className="w-3.5 h-3.5" /> }
-            ].map(cat => (
-              <motion.button
-                key={cat.id}
-                whileHover={{ y: -1 }}
-                whileTap={{ y: 0 }}
-                onClick={() => setActiveNovelCategory(cat.id as any)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 md:px-3.5 md:py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${activeNovelCategory === cat.id
-                  ? 'bg-stone-800 dark:bg-stone-100 text-white dark:text-stone-900 border-stone-800 dark:border-stone-100 shadow-sm'
-                  : 'bg-white dark:bg-stone-800 text-stone-500 dark:text-stone-400 border-stone-200/60 dark:border-stone-700 hover:border-stone-300 dark:hover:border-stone-700'
-                  }`}
-              >
-                {cat.icon}
-                <span>{cat.label}</span>
-              </motion.button>
-            ))}
-          </div>
-        )}
-
-        {/* Claymorphic Search input */}
-        <div className="relative group mb-3 md:mb-4">
-          <SearchIcon className="absolute left-3.5 top-1/2 transform -translate-y-1/2 w-4 h-4 text-stone-400 group-focus-within:text-indigo-500 transition-colors" />
+        {/* Search Input */}
+        <div className="relative flex items-center paper-input px-2.5">
+          <SearchIcon className="w-3.5 h-3.5 text-stone-400 flex-shrink-0" />
           <input
+            ref={searchInputRef}
             type="text"
-            placeholder={appMode === 'novel' ? "Search chapters & lore..." : "Search journals..."}
+            placeholder={appMode === 'novel' ? 'Search manuscript...' : 'Search entries...'}
             value={searchTerm}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 md:py-2.5 bg-stone-100/50 dark:bg-stone-950/30 border border-stone-200/20 dark:border-stone-800/35 rounded-2xl text-sm text-stone-700 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/10 dark:focus:ring-white/5 focus:border-stone-300 dark:focus:border-stone-700 transition-all clay-inset"
+            className="w-full py-1.5 px-2 bg-transparent border-none outline-none text-sm text-stone-800 dark:text-stone-100 placeholder-stone-400 dark:placeholder-stone-500 select-text"
           />
+          {searchTerm ? (
+            <button
+              onClick={() => onSearchChange('')}
+              className="p-0.5 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 rounded"
+              aria-label="Clear search"
+            >
+              <XIcon className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <kbd className="hidden md:inline-block text-[10px] font-mono text-stone-400 dark:text-stone-500 border border-stone-200 dark:border-stone-700/70 rounded px-1 py-0.2 leading-4">
+              ⌘K
+            </kbd>
+          )}
         </div>
 
-        {/* Sorters and Ordering */}
-        <div className="hidden md:flex items-center justify-between mb-1.5 md:mb-2 px-1">
-          <div className="flex items-center gap-2 text-[11px] font-bold text-stone-400">
-            <span className="text-stone-400">Sort by:</span>
+        {/* Novel Categories (All 5 supported) */}
+        {appMode === 'novel' && (
+          <div className="flex gap-1 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
+            {NOVEL_CATEGORIES.map(({ id, label, icon: Icon }) => {
+              const isActive = activeNovelCategory === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setActiveNovelCategory(id)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors border ${
+                    isActive
+                      ? 'bg-accent-soft/80 dark:bg-accent-soft/40 text-accent border-accent/25'
+                      : 'bg-transparent text-stone-600 dark:text-stone-400 border-transparent hover:bg-stone-200/50 dark:hover:bg-stone-800/70'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Journal Filters Row */}
+        {appMode === 'journal' && (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={onToggleFavoritesFilter}
+              className={`p-1.5 rounded-md border transition-colors flex-shrink-0 ${
+                showFavorites
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300/70 dark:border-amber-800/60 text-amber-500'
+                  : 'bg-transparent border-transparent text-stone-400 hover:text-amber-500 hover:bg-stone-200/50 dark:hover:bg-stone-800/70'
+              }`}
+              title={showFavorites ? 'Showing favorites' : 'Filter favorites'}
+              aria-label="Toggle favorites filter"
+              aria-pressed={showFavorites}
+            >
+              <StarIcon className="w-3.5 h-3.5" filled={showFavorites} />
+            </button>
+
+            {availableMoods.length > 0 && (
+              <>
+                <span className="h-4 w-px bg-stone-200 dark:bg-stone-800 flex-shrink-0" />
+                <div className="flex-1 overflow-x-auto no-scrollbar flex items-center gap-1">
+                  <button
+                    onClick={() => onMoodFilterChange(null)}
+                    className={`whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors ${
+                      moodFilter === null
+                        ? 'bg-stone-800 dark:bg-stone-100 text-stone-50 dark:text-stone-900'
+                        : 'text-stone-500 dark:text-stone-400 hover:bg-stone-200/60 dark:hover:bg-stone-800/70'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {availableMoods.map((mood) => (
+                    <button
+                      key={mood}
+                      onClick={() => onMoodFilterChange(mood === moodFilter ? null : mood)}
+                      className={`whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors capitalize ${
+                        moodFilter === mood
+                          ? 'bg-stone-800 dark:bg-stone-100 text-stone-50 dark:text-stone-900'
+                          : 'text-stone-500 dark:text-stone-400 hover:bg-stone-200/60 dark:hover:bg-stone-800/70'
+                      }`}
+                    >
+                      {mood}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* List Meta & Sort Row */}
+        <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 px-0.5">
+          <span className="font-mono">
+            {visibleNotes.length} {visibleNotes.length === 1 ? 'entry' : 'entries'}
+          </span>
+          <div className="flex items-center gap-1">
             <select
               value={sortBy}
-              onChange={(e) => onSortByChange(e.target.value as any)}
-              className="bg-transparent border-none outline-none font-bold text-stone-500 dark:text-stone-400 cursor-pointer hover:text-stone-700 dark:hover:text-stone-200 focus:ring-0 p-0 text-[11px]"
+              onChange={(e) => onSortByChange(e.target.value as 'createdAt' | 'updatedAt' | 'title')}
+              aria-label="Sort entries by"
+              className="bg-transparent border-none outline-none text-[11px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer p-0 pr-1 focus:ring-0"
             >
-              <option value="updatedAt" className="dark:bg-stone-800">Last Updated</option>
-              <option value="createdAt" className="dark:bg-stone-800">Created Date</option>
-              <option value="title" className="dark:bg-stone-800">Title</option>
+              <option value="updatedAt" className="bg-white dark:bg-stone-900">Updated</option>
+              <option value="createdAt" className="bg-white dark:bg-stone-900">Created</option>
+              <option value="title" className="bg-white dark:bg-stone-900">Title</option>
             </select>
-          </div>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => onSortOrderChange(sortOrder === 'asc' ? 'desc' : 'asc')}
-            className="p-1 md:p-1.5 hover:bg-stone-200/50 dark:hover:bg-stone-800/50 rounded-lg text-stone-500 transition-colors"
-            title={sortOrder === 'asc' ? "Ascending" : "Descending"}
-          >
-            {sortOrder === 'asc' ? <ArrowUpIcon className="w-3.5 h-3.5" /> : <ArrowDownIcon className="w-3.5 h-3.5" />}
-          </motion.button>
-        </div>
-
-        {/* Journal Filters (Favorites and Moods) */}
-        {appMode === 'journal' && (
-          <div className="flex items-center gap-2 pt-1.5 md:pt-2 border-t border-stone-200/40 dark:border-stone-800/40">
-            <motion.button
-              whileTap={{ scale: 0.9 }}
-              onClick={onToggleFavoritesFilter}
-              className={`p-1.5 md:p-2 rounded-xl border transition-all ${showFavorites
-                ? 'bg-amber-100 dark:bg-amber-950/40 border-amber-250 dark:border-amber-900/30 text-amber-500 shadow-inner'
-                : 'bg-white dark:bg-stone-800 border-stone-200/60 dark:border-stone-700 text-stone-400 hover:text-amber-500'
-                }`}
-              title={showFavorites ? "Show all notes" : "Show favorites"}
+            <button
+              onClick={() => onSortOrderChange(sortOrder === 'asc' ? 'desc' : 'asc')}
+              className="p-1 rounded hover:bg-stone-200/60 dark:hover:bg-stone-800/80 text-stone-500 dark:text-stone-400 transition-colors"
+              title={sortOrder === 'asc' ? 'Ascending' : 'Descending'}
+              aria-label={sortOrder === 'asc' ? 'Sort descending' : 'Sort ascending'}
             >
-              <StarIcon className="w-4 h-4" filled={showFavorites} />
-            </motion.button>
-            <div className="h-6 w-px bg-stone-200 dark:bg-stone-800 mx-1"></div>
-
-            <div className="flex-1 overflow-x-auto pb-1 -my-1 no-scrollbar flex gap-2">
-              <button
-                onClick={() => onMoodFilterChange(null)}
-                className={`whitespace-nowrap px-3 py-1 md:px-3.5 md:py-1.5 rounded-full text-xs font-bold border transition-all ${moodFilter === null
-                  ? 'bg-stone-800 dark:bg-stone-100 text-white dark:text-stone-900 border-stone-800 dark:border-stone-100 shadow-sm'
-                  : 'bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-200/60 dark:border-stone-700 hover:border-stone-300'
-                  }`}
-              >
-                All
-              </button>
-              {availableMoods.map(mood => (
-                <button
-                  key={mood}
-                  onClick={() => onMoodFilterChange(mood === moodFilter ? null : mood)}
-                  className={`whitespace-nowrap px-3 py-1 md:px-3.5 md:py-1.5 rounded-full text-xs font-bold border transition-all capitalize ${moodFilter === mood
-                    ? 'bg-stone-800 dark:bg-stone-100 text-white dark:text-stone-900 border-stone-800 dark:border-stone-100 shadow-sm'
-                    : 'bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-200/60 dark:border-stone-700 hover:border-stone-300'
-                    }`}
-                >
-                  {mood}
-                </button>
-              ))}
-            </div>
+              {sortOrder === 'asc' ? <ArrowUpIcon className="w-3 h-3" /> : <ArrowDownIcon className="w-3 h-3" />}
+            </button>
           </div>
-        )}
+        </div>
       </div>
 
-      {/* Main Journal Notes List Container */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {notes.length === 0 ? (
-          <div className="text-center py-16">
-            <p className="text-stone-400 dark:text-stone-500 text-sm font-bold">
-              {appMode === 'novel' ? 'No chapters found.' : 'No journals found.'}
+      {/* Notes List */}
+      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
+        {visibleNotes.length === 0 ? (
+          <div className="text-center py-14 px-4">
+            <p className="text-sm font-medium text-stone-500 dark:text-stone-400">
+              {hasActiveFilters
+                ? 'No matching entries'
+                : appMode === 'novel'
+                  ? `No ${activeNovelCategory}s yet`
+                  : 'No entries yet'}
             </p>
-            <p className="text-stone-300 dark:text-stone-600 text-xs mt-2 leading-relaxed">
-              {showFavorites
-                ? 'No favorite items yet.'
-                : moodFilter
-                  ? `No ${moodFilter} moments yet.`
-                  : appMode === 'novel' ? 'Start writing your novel.' : 'Start writing your story.'}
+            <p className="text-xs text-stone-400 dark:text-stone-500 mt-1">
+              {hasActiveFilters
+                ? 'Try adjusting your search or filters.'
+                : 'Create your first entry to begin writing.'}
             </p>
+            {hasActiveFilters ? (
+              <button
+                onClick={() => {
+                  onSearchChange('');
+                  onMoodFilterChange(null);
+                  if (showFavorites) onToggleFavoritesFilter();
+                }}
+                className="mt-3 text-xs font-semibold text-accent hover:underline"
+              >
+                Clear filters
+              </button>
+            ) : (
+              <button
+                onClick={() => onAddNote(appMode === 'novel' ? activeNovelCategory : undefined)}
+                className="mt-3 px-3 py-1.5 text-xs btn-secondary inline-flex items-center gap-1.5"
+              >
+                <PlusIcon className="w-3.5 h-3.5" />
+                <span>New entry</span>
+              </button>
+            )}
           </div>
         ) : (
-          <div className="space-y-4">
-            <AnimatePresence mode="popLayout">
-              {notes
-                .filter(note => {
-                  if (appMode !== 'novel') return true;
-                  if (!note.novelCategory) return activeNovelCategory === 'chapter';
-                  return note.novelCategory === activeNovelCategory;
-                })
-                .map((note) => {
-                  const latestMood = note.moodHistory && note.moodHistory.length > 0
-                    ? note.moodHistory[note.moodHistory.length - 1]
-                    : null;
-                  const moodColor = latestMood?.color || note.mood && '#fb7185';
-                  const moodText = latestMood?.mood || note.mood;
+          <AnimatePresence initial={false}>
+            {visibleNotes.map((note) => {
+              const latestMood =
+                note.moodHistory && note.moodHistory.length > 0
+                  ? note.moodHistory[note.moodHistory.length - 1]
+                  : null;
+              const moodColor = latestMood?.color || (note.mood ? '#e11d48' : undefined);
+              const moodText = latestMood?.mood || note.mood;
+              const isSelected = selectedNoteId === note.id;
+              const isConfirmingDelete = confirmDeleteId === note.id;
+              const snippet = note.content ? stripMarkdown(note.content) : '';
 
-                  const isSelected = selectedNoteId === note.id;
+              return (
+                <motion.div
+                  key={note.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.16 }}
+                  onClick={() => {
+                    if (!isConfirmingDelete) onSelectNote(note.id);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectNote(note.id);
+                    }
+                  }}
+                  className={`group relative rounded-xl px-3 py-2.5 cursor-pointer transition-colors border ${
+                    isSelected
+                      ? 'bg-white dark:bg-stone-800/90 border-stone-200/90 dark:border-stone-700/70 shadow-sm'
+                      : 'bg-transparent border-transparent hover:bg-stone-200/45 dark:hover:bg-stone-800/40'
+                  }`}
+                >
+                  {/* Active Accent Indicator */}
+                  {isSelected && (
+                    <span
+                      className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-accent"
+                      aria-hidden="true"
+                    />
+                  )}
 
-                  return (
-                    <motion.div
-                      key={note.id}
-                      layout
-                      initial={{ opacity: 0, y: 15, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.9, y: -10 }}
-                      whileHover={{ scale: 1.02, y: -2 }}
-                      transition={{ type: "spring", stiffness: 350, damping: 24 }}
-                      onClick={() => onSelectNote(note.id)}
-                      className={`group relative p-5 rounded-[1.5rem] cursor-pointer transition-all duration-300 clay-card ${isSelected
-                        ? 'clay-card-active border-indigo-200/40 dark:border-stone-700/50'
-                        : ''
-                        }`}
-                    >
-                      <div className="flex items-center gap-2 mb-1.5 pr-14">
-                        {moodText && moodColor && (
-                          <div title={`Mood: ${moodText}`}>
-                            {getMoodIcon(moodText, "w-4 h-4 flex-shrink-0 opacity-80", { color: moodColor, fill: moodColor, fillOpacity: 0.15 })}
-                          </div>
-                        )}
-                        {!moodText && moodColor && (
-                          <div
-                            className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm"
-                            style={{ backgroundColor: moodColor }}
-                          />
-                        )}
-
-                        <h3 className={`font-serif font-bold text-base truncate ${isSelected ? 'text-stone-800 dark:text-stone-50' : 'text-stone-700 dark:text-stone-300'
-                          }`}>
-                          {note.title || 'Untitled Entry'}
-                        </h3>
-                      </div>
-
-                      <div className="flex items-center gap-2 mb-2.5">
-                        <p className="text-[10px] text-stone-400 dark:text-stone-500 font-mono font-medium">
-                          {formatDate(note.updatedAt)}
-                        </p>
-                        {note.isShared && (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded-full border border-emerald-300/40 dark:border-emerald-800/40">
-                            <span className="w-1 h-1 rounded-full bg-emerald-500" />
-                            Shared
-                          </span>
-                        )}
-                      </div>
-                      
-                      <p className="text-sm text-stone-500 dark:text-stone-400 line-clamp-2 h-10 font-serif leading-relaxed opacity-90 pr-12 text-ellipsis overflow-hidden">
-                        {note.content || 'Empty note...'}
-                      </p>
-
-                      {/* Tags Render */}
-                      {note.tags && note.tags.length > 0 && (
-                        <div className="flex gap-1.5 mt-3.5 flex-wrap pr-16">
-                          {note.tags.slice(0, 2).map((tag, i) => (
-                            <span key={i} className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-stone-100/80 dark:bg-stone-800 text-stone-500 dark:text-stone-400 border border-stone-200/20 dark:border-stone-700/20">
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Floating detected mood badge */}
-                      {note.mood && (
-                        <div
-                          className="absolute top-4 right-4 text-[9px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full opacity-90 border transition-all duration-300"
-                          style={moodColor ? {
-                            backgroundColor: `${moodColor}15`,
+                  {/* Row 1: Title + Date / Inline Delete Confirm */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {moodText && moodColor && (
+                        <span title={`Mood: ${moodText}`} className="flex-shrink-0 flex items-center">
+                          {getMoodIcon(moodText, 'w-3.5 h-3.5', {
                             color: moodColor,
-                            borderColor: `${moodColor}30`
-                          } : {
-                            backgroundColor: '#fff1f2',
-                            color: '#e11d48',
-                            borderColor: '#fecdd3'
-                          }}
+                            backgroundColor: ['sun', 'cloud', 'moon', 'zap', 'heart'].some(k => moodText.toLowerCase().includes(k)) ? undefined : moodColor,
+                          })}
+                        </span>
+                      )}
+                      <h3
+                        className={`text-sm font-semibold truncate ${
+                          isSelected
+                            ? 'text-stone-900 dark:text-stone-50'
+                            : 'text-stone-800 dark:text-stone-200'
+                        }`}
+                      >
+                        {note.title || 'Untitled'}
+                      </h3>
+                    </div>
+                    <span className="text-[11px] font-mono text-stone-400 dark:text-stone-500 flex-shrink-0 mt-0.5">
+                      {formatDate(note.updatedAt)}
+                    </span>
+                  </div>
+
+                  {/* Row 2: Snippet */}
+                  <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-2 leading-relaxed mt-1 min-h-[1rem]">
+                    {snippet || <span className="italic opacity-60">Empty entry</span>}
+                  </p>
+
+                  {/* Row 3: Meta Pills & Hover Actions (no overlap!) */}
+                  <div className="flex items-center justify-between gap-2 mt-2 min-h-[1.25rem]">
+                    <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+                      {note.isShared && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-200/70 dark:border-emerald-800/50 flex-shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          Shared
+                        </span>
+                      )}
+                      {note.mood && (
+                        <span
+                          className="text-[10px] font-medium px-1.5 py-0.5 rounded capitalize truncate"
+                          style={
+                            moodColor
+                              ? { backgroundColor: `${moodColor}18`, color: moodColor }
+                              : undefined
+                          }
                         >
                           {note.mood}
-                        </div>
+                        </span>
                       )}
+                      {!note.mood && note.tags?.slice(0, 2).map((tag, i) => (
+                        <span
+                          key={i}
+                          className="text-[10px] text-stone-500 dark:text-stone-400 bg-stone-200/50 dark:bg-stone-800/80 px-1.5 py-0.5 rounded truncate"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
 
-                      {/* Action buttons with elegant entry triggers */}
-                      <div className="absolute bottom-4 right-4 flex items-center gap-1">
+                    {isConfirmingDelete ? (
+                      <div
+                        className="flex items-center gap-1 flex-shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="text-[10px] font-medium px-1.5 py-0.5 rounded text-stone-500 hover:bg-stone-200 dark:hover:bg-stone-700"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            setConfirmDeleteId(null);
+                            onDeleteNote(note.id, e);
+                          }}
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-600 text-white hover:bg-rose-700"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        className={`flex items-center gap-0.5 flex-shrink-0 transition-opacity ${
+                          isSelected || note.isFavorite || note.isShared
+                            ? 'opacity-100'
+                            : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                        }`}
+                      >
                         {onOpenShare && (
-                          <motion.button
-                            whileHover={{ scale: 1.15 }}
-                            whileTap={{ scale: 0.9 }}
+                          <button
                             onClick={(e) => onOpenShare(note, e)}
-                            className={`p-1.5 rounded-lg transition-all ${note.isShared
-                              ? 'text-emerald-600 dark:text-emerald-400 opacity-100'
-                              : `text-stone-300 dark:text-stone-600 hover:text-stone-700 dark:hover:text-stone-200 ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`
-                              }`}
-                            title={note.isShared ? "E-Book link active (click to manage)" : "Share as E-Book"}
+                            className={`p-1 rounded transition-colors ${
+                              note.isShared
+                                ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                                : 'text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-700/60'
+                            }`}
+                            title={note.isShared ? 'Manage shared link' : 'Share as E-Book'}
+                            aria-label="Share entry"
                           >
                             <ShareIcon className="w-3.5 h-3.5" />
-                          </motion.button>
+                          </button>
                         )}
-
-                        <motion.button
-                          whileHover={{ scale: 1.15 }}
-                          whileTap={{ scale: 0.9 }}
+                        <button
                           onClick={(e) => onToggleFavorite(note.id, e)}
-                          className={`p-1.5 rounded-lg transition-all ${note.isFavorite
-                            ? 'text-amber-500 opacity-100'
-                            : `text-stone-300 dark:text-stone-600 hover:text-amber-400 ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`
-                            }`}
-                          title={note.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                          className={`p-1 rounded transition-colors ${
+                            note.isFavorite
+                              ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                              : 'text-stone-400 hover:text-amber-500 hover:bg-stone-200/60 dark:hover:bg-stone-700/60'
+                          }`}
+                          title={note.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                          aria-label={note.isFavorite ? 'Unfavorite' : 'Favorite'}
                         >
                           <StarIcon className="w-3.5 h-3.5" filled={note.isFavorite} />
-                        </motion.button>
-
-                        <motion.button
-                          whileHover={{ scale: 1.15 }}
-                          whileTap={{ scale: 0.9 }}
-                          onClick={(e) => onDeleteNote(note.id, e)}
-                          className={`p-1.5 text-stone-300 dark:text-stone-600 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-lg transition-all ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                            }`}
-                          title="Delete journal"
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(note.id);
+                          }}
+                          className="p-1 rounded text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                          title="Delete entry"
+                          aria-label="Delete entry"
                         >
                           <TrashIcon className="w-3.5 h-3.5" />
-                        </motion.button>
+                        </button>
                       </div>
-                    </motion.div>
-                  );
-                })}
-            </AnimatePresence>
-          </div>
+                    )}
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
         )}
       </div>
 
-      {/* User Profile and Preferences Footer */}
+      {/* Desktop Footer: User + Theme Controls */}
       {user && (
-        <div className="hidden md:block p-4 border-t border-stone-200/80 dark:border-stone-800/80 bg-stone-100/50 dark:bg-stone-900/60 backdrop-blur-md">
-          <div className="flex items-center gap-3">
+        <div className="hidden md:block px-4 py-3 border-t border-stone-200/70 dark:border-stone-800/70 space-y-2.5">
+          {/* Aura Theme Swatches */}
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">Theme</span>
+            <div className="flex items-center gap-2">
+              {AURA_THEMES.map((t) => {
+                const isSelected = currentTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => onThemeChange(t.id)}
+                    aria-label={`${t.label} theme`}
+                    aria-pressed={isSelected}
+                    title={t.label}
+                    className={`w-4 h-4 rounded-full transition-transform ${
+                      isSelected
+                        ? 'scale-110 ring-2 ring-offset-2 ring-stone-400 dark:ring-stone-500 ring-offset-[var(--bg-sidebar)]'
+                        : 'opacity-75 hover:opacity-100 hover:scale-110'
+                    }`}
+                    style={{ backgroundColor: t.color }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Profile Row */}
+          <div className="flex items-center gap-2.5">
             {user.photoURL ? (
-              <img src={user.photoURL} alt={user.displayName || "User"} className="w-8 h-8 rounded-full border border-stone-200/60 shadow-sm" />
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'User'}
+                className="w-7 h-7 rounded-full border border-stone-200/80 dark:border-stone-700/70 object-cover flex-shrink-0"
+              />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-stone-300 dark:bg-stone-800 flex items-center justify-center text-stone-600 dark:text-stone-300 font-extrabold shadow-inner text-sm border border-stone-200/10">
+              <div className="w-7 h-7 rounded-full bg-stone-200 dark:bg-stone-800 flex items-center justify-center text-stone-700 dark:text-stone-200 font-semibold text-xs flex-shrink-0">
                 {user.displayName ? user.displayName[0].toUpperCase() : 'U'}
               </div>
             )}
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-extrabold text-stone-700 dark:text-stone-200 truncate">{user.displayName || 'User'}</p>
-              <p className="text-[10px] text-stone-400 dark:text-stone-500 truncate font-mono">{user.email}</p>
+              <p className="text-xs font-semibold text-stone-800 dark:text-stone-200 truncate">
+                {user.displayName || 'Writer'}
+              </p>
+              <p className="text-[10px] text-stone-400 dark:text-stone-500 truncate">
+                {user.email}
+              </p>
             </div>
 
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            <button
               onClick={toggleTheme}
-              className="p-2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 hover:bg-stone-200/50 dark:hover:bg-stone-800/50 rounded-lg transition-colors border border-stone-200/10 flex items-center justify-center"
-              title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="p-1.5 rounded-lg text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/80 transition-colors"
+              title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             >
               {isDarkMode ? <SunIcon className="w-4 h-4" /> : <MoonIcon className="w-4 h-4" />}
-            </motion.button>
-
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            </button>
+            <button
               onClick={handleSignOut}
-              className="p-2 text-stone-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-lg transition-colors border border-stone-200/10 flex items-center justify-center"
-              title="Sign Out"
+              className="p-1.5 rounded-lg text-stone-500 dark:text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+              title="Sign out"
+              aria-label="Sign out"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </motion.button>
-          </div>
-
-          {/* Color theme selectors */}
-          <div className="mt-4 flex items-center justify-between px-1">
-            <span className="text-[9px] font-extrabold text-stone-400 uppercase tracking-widest">Aura Theme</span>
-            <div className="flex gap-2">
-              {[
-                { id: 'stone', color: '#a8a29e', label: 'Stone' },
-                { id: 'rose', color: '#fb7185', label: 'Rose' },
-                { id: 'lavender', color: '#a78bfa', label: 'Lavender' },
-                { id: 'midnight', color: '#64748b', label: 'Midnight' },
-                { id: 'forest', color: '#4ade80', label: 'Forest' }
-              ].map((t) => (
-                <motion.button
-                  key={t.id}
-                  whileHover={{ scale: 1.25 }}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => onThemeChange(t.id)}
-                  className={`w-3.5 h-3.5 rounded-full transition-all duration-300 relative border border-white/20 ${currentTheme === t.id ? 'scale-125 ring-2 ring-stone-400 dark:ring-stone-500' : 'opacity-80 hover:opacity-100 shadow-sm'}`}
-                  style={{ backgroundColor: t.id === 'forest' ? '#4ade80' : t.color }}
-                  title={t.label}
-                />
-              ))}
-            </div>
+              <LogOutIcon className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
-    </div>
+    </aside>
   );
 };
 
